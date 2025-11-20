@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abeto // Metropolis Planet</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #4fd0e8; font-family: monospace; }
+        #ui {
+            position: absolute;
+            top: 20px; left: 20px;
+            color: white;
+            font-weight: bold;
+            text-shadow: 2px 2px 0 #000;
+            pointer-events: none;
+            user-select: none;
+        }
+        .key {
+            display: inline-block;
+            border: 2px solid white;
+            border-radius: 4px;
+            padding: 5px 10px;
+            background: rgba(0,0,0,0.3);
+        }
+        #loading {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            text-shadow: 2px 2px 0 #000;
+            pointer-events: none;
+        }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+    <div id="ui">
+        <h1>PLANET WALKER</h1>
+        <p>CONTROLS: <span class="key">W</span> <span class="key">A</span> <span class="key">S</span> <span class="key">D</span></p>
+    </div>
+    <div id="loading">LOADING CITY...</div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+        // --- 1. SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x4fd0e8); 
+        scene.fog = new THREE.Fog(0x4fd0e8, 40, 100); 
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        document.body.appendChild(renderer.domElement);
+
+        // --- 2. LIGHTING ---
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1);
+        dirLight.position.set(50, 100, 50);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        scene.add(dirLight);
+
+        // --- 3. THE PLANET ---
+        const planetRadius = 25; 
+        const planetGeometry = new THREE.IcosahedronGeometry(planetRadius, 3);
+        const planetMaterial = new THREE.MeshToonMaterial({ color: 0x86c986 }); 
+        const planet = new THREE.Mesh(planetGeometry, planetMaterial);
+        planet.receiveShadow = true;
+        scene.add(planet);
+
+        // --- 4. SCATTER LOGIC ---
+        
+        // Generic helper to place ANY object (Mesh or Group) on the planet
+        function placeObjectOnPlanet(object, heightOffset) {
+            const phi = Math.random() * Math.PI * 2;
+            const theta = Math.random() * Math.PI;
+
+            // Convert spherical coordinates to Cartesian
+            const x = planetRadius * Math.sin(theta) * Math.cos(phi);
+            const y = planetRadius * Math.sin(theta) * Math.sin(phi);
+            const z = planetRadius * Math.cos(theta);
+
+            object.position.set(x, y, z);
+            
+            // Align object UP to surface normal
+            const up = new THREE.Vector3(0, 1, 0);
+            const normal = object.position.clone().normalize();
+            const q = new THREE.Quaternion().setFromUnitVectors(up, normal);
+            object.rotation.setFromQuaternion(q);
+            
+            // Push it out by radius + offset
+            object.translateY(heightOffset); 
+            scene.add(object);
+        }
+
+        // A. TREES (Standard Geometries)
+        const treeGeo = new THREE.ConeGeometry(1.5, 6, 6);
+        const treeMat = new THREE.MeshToonMaterial({ color: 0x2d6e32 });
+
+        for(let i=0; i<40; i++) {
+            const tree = new THREE.Mesh(treeGeo, treeMat);
+            tree.castShadow = true;
+            tree.receiveShadow = true;
+            // Cylinder/Cone origin is center, so offset by half height (3)
+            placeObjectOnPlanet(tree, 3); 
+        }
+
+       // B. BUILDINGS (GLB Model)
+        const loader = new GLTFLoader();
+        loader.load('Floating_Metropolis_1120025341_texture.glb', (gltf) => {
+            
+            const model = gltf.scene;
+
+            // --- CHANGE HERE: Make them much bigger ---
+            // Try values like 10, 15, or 20 depending on how huge you want them.
+            model.scale.set(15, 15, 15); 
+
+            model.traverse((child) => {
+                if (child.isMesh) {
+                    child.castShadow = true;
+                    child.receiveShadow = true;
+                }
+            });
+
+            // Create 15 instances
+            for(let i=0; i<15; i++) {
+                const buildingInstance = model.clone();
+                buildingInstance.rotateY(Math.random() * Math.PI * 2);
+                placeObjectOnPlanet(buildingInstance, 0); 
+            }
+
+            document.getElementById('loading').style.display = 'none';
+
+        }, undefined, (error) => {
+            console.error('Error:', error);
+        });
+
+        // --- 5. PLAYER SETUP ---
+        const playerHeight = 2;
+        const playerGeometry = new THREE.BoxGeometry(1, playerHeight, 1);
+        const playerMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff });
+        const player = new THREE.Mesh(playerGeometry, playerMaterial);
+        
+        player.position.set(0, planetRadius + playerHeight/2, 0);
+        player.castShadow = true;
+        scene.add(player);
+
+        // --- CAMERA GOAL (CLOSE UP) ---
+        const cameraGoal = new THREE.Object3D();
+        player.add(cameraGoal);
+        cameraGoal.position.set(0, 4, 8); // Close shoulder view
+
+        // Snap Camera
+        const startPos = new THREE.Vector3();
+        cameraGoal.getWorldPosition(startPos);
+        camera.position.copy(startPos);
+        camera.lookAt(player.position);
+
+        // --- 6. MOVEMENT LOGIC ---
+        const keys = { w: false, a: false, s: false, d: false };
+        const moveSpeed = 0.25;
+        const turnSpeed = 0.06;
+
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys[key] !== undefined) keys[key] = true;
+        });
+        document.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            if (keys[key] !== undefined) keys[key] = false;
+        });
+
+        function updatePlayer() {
+            if (keys.w) player.translateZ(-moveSpeed);
+            if (keys.s) player.translateZ(moveSpeed);
+            if (keys.a) player.rotateY(turnSpeed);
+            if (keys.d) player.rotateY(-turnSpeed);
+
+            const playerPos = player.position.clone();
+            const surfaceNormal = playerPos.clone().normalize();
+            
+            const alignQuaternion = new THREE.Quaternion().setFromUnitVectors(player.up, surfaceNormal);
+            player.quaternion.premultiply(alignQuaternion);
+            player.up.copy(surfaceNormal);
+
+            const distanceFromCenter = planetRadius + (playerHeight / 2);
+            player.position.copy(surfaceNormal.multiplyScalar(distanceFromCenter));
+        }
+
+        function updateCamera() {
+            const goalPos = new THREE.Vector3();
+            cameraGoal.getWorldPosition(goalPos);
+            camera.position.lerp(goalPos, 0.15);
+
+            const targetUp = player.up.clone();
+            camera.up.lerp(targetUp, 0.15);
+            
+            // Look at player head
+            const lookTarget = player.position.clone().add(player.up.clone().multiplyScalar(1.8));
+            camera.lookAt(lookTarget);
+        }
+
+        // --- 7. LOOP ---
+        function animate() {
+            requestAnimationFrame(animate);
+            updatePlayer();
+            updateCamera();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
